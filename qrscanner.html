@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>QR Code Scanner | Live Camera Decoder</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none; /* avoid accidental text selection on UI */
+        }
+
+        body {
+            background: linear-gradient(145deg, #10141e 0%, #0b0f17 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Segoe UI', 'Inter', system-ui, -apple-system, 'Roboto', sans-serif;
+            padding: 1.5rem;
+        }
+
+        /* main card container */
+        .scanner-card {
+            max-width: 640px;
+            width: 100%;
+            background: rgba(18, 25, 40, 0.75);
+            backdrop-filter: blur(2px);
+            border-radius: 48px;
+            padding: 1.5rem;
+            box-shadow: 0 25px 45px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(72, 187, 255, 0.15);
+            transition: all 0.2s ease;
+        }
+
+        /* header area */
+        .header {
+            text-align: center;
+            margin-bottom: 1.8rem;
+        }
+
+        .header h1 {
+            font-size: 1.9rem;
+            font-weight: 600;
+            background: linear-gradient(135deg, #E0F2FE, #7AA9FF);
+            background-clip: text;
+            -webkit-background-clip: text;
+            color: transparent;
+            letter-spacing: -0.3px;
+        }
+
+        .header p {
+            color: #8e9aaf;
+            margin-top: 0.4rem;
+            font-size: 0.9rem;
+            font-weight: 400;
+        }
+
+        /* video container + scan overlay */
+        .video-container {
+            position: relative;
+            border-radius: 32px;
+            overflow: hidden;
+            background: #000000;
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+            margin-bottom: 1.5rem;
+            transition: all 0.2s;
+        }
+
+        video {
+            width: 100%;
+            height: auto;
+            display: block;
+            object-fit: cover;
+            aspect-ratio: 4 / 3;
+            background: #0a0c12;
+        }
+
+        /* scanning line animation (modern style) */
+        .scan-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 2;
+            border-radius: 32px;
+            box-shadow: inset 0 0 0 2px rgba(66, 220, 200, 0.5);
+        }
+
+        .scan-line {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 3px;
+            background: linear-gradient(90deg, transparent, #4affd0, #00d4ff, #4affd0, transparent);
+            box-shadow: 0 0 12px #00ffff;
+            animation: scanMove 2.2s ease-in-out infinite;
+            opacity: 0.7;
+        }
+
+        @keyframes scanMove {
+            0% {
+                top: 0%;
+            }
+            50% {
+                top: calc(100% - 3px);
+            }
+            100% {
+                top: 0%;
+            }
+        }
+
+        /* corners design */
+        .corner-tl, .corner-tr, .corner-bl, .corner-br {
+            position: absolute;
+            width: 24px;
+            height: 24px;
+            border-style: solid;
+            border-color: #4effe0;
+            filter: drop-shadow(0 0 3px cyan);
+            z-index: 3;
+        }
+        .corner-tl { top: 16px; left: 16px; border-top-width: 3px; border-left-width: 3px; border-right: none; border-bottom: none; }
+        .corner-tr { top: 16px; right: 16px; border-top-width: 3px; border-right-width: 3px; border-left: none; border-bottom: none; }
+        .corner-bl { bottom: 16px; left: 16px; border-bottom-width: 3px; border-left-width: 3px; border-top: none; border-right: none; }
+        .corner-br { bottom: 16px; right: 16px; border-bottom-width: 3px; border-right-width: 3px; border-top: none; border-left: none; }
+
+        /* result panel */
+        .result-panel {
+            background: rgba(12, 20, 30, 0.85);
+            backdrop-filter: blur(8px);
+            border-radius: 28px;
+            padding: 1rem 1.4rem;
+            margin-top: 0.8rem;
+            border: 1px solid rgba(74, 210, 210, 0.3);
+            transition: all 0.2s;
+        }
+
+        .result-label {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            font-weight: 500;
+            color: #6c86a3;
+            margin-bottom: 8px;
+        }
+
+        .qr-value {
+            font-size: 1rem;
+            font-weight: 500;
+            color: #EFF9FF;
+            word-break: break-all;
+            background: rgba(0, 0, 0, 0.4);
+            padding: 12px 14px;
+            border-radius: 20px;
+            font-family: 'SF Mono', 'Fira Code', monospace;
+            line-height: 1.4;
+            border-left: 3px solid #2bffce;
+        }
+
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: #1e2a3e;
+            padding: 6px 14px;
+            border-radius: 60px;
+            margin-bottom: 14px;
+            font-size: 0.8rem;
+            font-weight: 500;
+            width: fit-content;
+        }
+
+        .led {
+            width: 10px;
+            height: 10px;
+            border-radius: 10px;
+            background: #ff5757;
+            transition: background 0.2s;
+            box-shadow: 0 0 4px currentColor;
+        }
+        .led.active {
+            background: #2effa7;
+            box-shadow: 0 0 8px #2effa7;
+        }
+
+        /* buttons row */
+        .controls {
+            display: flex;
+            gap: 14px;
+            justify-content: center;
+            margin-top: 1rem;
+            flex-wrap: wrap;
+        }
+
+        button {
+            background: rgba(30, 45, 65, 0.9);
+            border: none;
+            backdrop-filter: blur(4px);
+            padding: 0.7rem 1.6rem;
+            border-radius: 40px;
+            font-weight: 600;
+            font-size: 0.85rem;
+            font-family: inherit;
+            color: #d9ecff;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            border: 1px solid rgba(100, 210, 220, 0.3);
+            box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+        }
+
+        button i {
+            font-style: normal;
+            font-weight: bold;
+            font-size: 1.1rem;
+        }
+
+        button:hover {
+            background: #2c405b;
+            border-color: #3bd0c0;
+            color: white;
+            transform: translateY(-1px);
+            cursor: pointer;
+        }
+
+        button:active {
+            transform: translateY(1px);
+        }
+
+        .btn-primary {
+            background: #0f6b6b;
+            border-color: #4effdb;
+            color: white;
+            text-shadow: 0 0 2px black;
+        }
+
+        .btn-primary:hover {
+            background: #1e8f8f;
+            box-shadow: 0 0 10px rgba(0,255,200,0.3);
+        }
+
+        .flash-msg {
+            text-align: center;
+            font-size: 0.75rem;
+            color: #5fcfc0;
+            margin-top: 12px;
+            background: #08141e60;
+            padding: 6px;
+            border-radius: 40px;
+        }
+
+        @media (max-width: 560px) {
+            .scanner-card {
+                padding: 1rem;
+            }
+            .qr-value {
+                font-size: 0.85rem;
+                padding: 10px;
+            }
+            button {
+                padding: 0.5rem 1.2rem;
+            }
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        .error-text {
+            color: #ffb4a2;
+            background: #3b1e1e80;
+            padding: 6px 12px;
+            border-radius: 30px;
+            font-size: 0.75rem;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+<div class="scanner-card">
+    <div class="header">
+        <h1>⚡ QR SCAN</h1>
+        <p>Position QR code inside the frame — instant decoding</p>
+    </div>
+
+    <div class="video-container" id="videoContainer">
+        <video id="qrVideo" autoplay muted playsinline></video>
+        <div class="scan-overlay">
+            <div class="scan-line"></div>
+            <!-- decorative corner accents -->
+            <div class="corner-tl"></div>
+            <div class="corner-tr"></div>
+            <div class="corner-bl"></div>
+            <div class="corner-br"></div>
+        </div>
+    </div>
+
+    <div class="result-panel">
+        <div class="status-badge">
+            <span class="led" id="ledIndicator"></span>
+            <span id="statusText">Camera idle</span>
+        </div>
+        <div class="result-label">📦 DECODED RESULT</div>
+        <div class="qr-value" id="qrResultDisplay">
+            <span style="opacity:0.6;">— waiting for scan —</span>
+        </div>
+        <div id="extraMessage" class="flash-msg"></div>
+    </div>
+
+    <div class="controls">
+        <button id="startScannerBtn" class="btn-primary">
+            <i>📷</i> Start Camera
+        </button>
+        <button id="stopScannerBtn">
+            <i>⏹️</i> Stop
+        </button>
+        <button id="clearResultBtn">
+            <i>🗑️</i> Clear
+        </button>
+    </div>
+</div>
+
+<!-- include html5-qrcode library (stable, minimal) -->
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+<script>
+    (function() {
+        // DOM elements
+        const videoElement = document.getElementById('qrVideo');
+        const startBtn = document.getElementById('startScannerBtn');
+        const stopBtn = document.getElementById('stopScannerBtn');
+        const clearBtn = document.getElementById('clearResultBtn');
+        const resultDisplayDiv = document.getElementById('qrResultDisplay');
+        const statusSpan = document.getElementById('statusText');
+        const ledIndicator = document.getElementById('ledIndicator');
+        const extraMsgSpan = document.getElementById('extraMessage');
+
+        // HTML5-QRCode instance
+        let html5QrCode = null;
+        let isScanning = false;
+        let currentCameraId = null;   // store preferred camera (default back/environment)
+        
+        // Helper for UI updates
+        function setStatus(message, isActive = false) {
+            statusSpan.innerText = message;
+            if (isActive) {
+                ledIndicator.classList.add('active');
+            } else {
+                ledIndicator.classList.remove('active');
+            }
+        }
+
+        function displayResult(qrText) {
+            if (!qrText || qrText.trim() === "") return;
+            // show fresh result with a highlight animation
+            resultDisplayDiv.innerHTML = `<span style="word-break:break-all;">${escapeHtml(qrText)}</span>`;
+            // optional small haptic / flash message
+            extraMsgSpan.innerHTML = `✅ Decoded at ${new Date().toLocaleTimeString()}`;
+            setTimeout(() => {
+                if (extraMsgSpan.innerHTML.includes("Decoded")) {
+                    // keep last message but we can optionally fade but fine
+                }
+            }, 1800);
+            // also trigger a subtle effect: change scan line speed? not needed but fun vibration? not on web.
+        }
+
+        function clearResult() {
+            resultDisplayDiv.innerHTML = `<span style="opacity:0.6;">— waiting for scan —</span>`;
+            extraMsgSpan.innerHTML = "🧹 Cleared result. Ready for next QR code.";
+            setTimeout(() => {
+                if (extraMsgSpan.innerHTML === "🧹 Cleared result. Ready for next QR code.") {
+                    extraMsgSpan.innerHTML = "";
+                }
+            }, 1500);
+        }
+
+        // simple XSS protection
+        function escapeHtml(str) {
+            return str.replace(/[&<>]/g, function(m) {
+                if (m === '&') return '&amp;';
+                if (m === '<') return '&lt;';
+                if (m === '>') return '&gt;';
+                return m;
+            }).replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, function(c) {
+                return c;
+            });
+        }
+
+        // Stop scanning and release camera
+        async function stopScanner() {
+            if (html5QrCode && isScanning) {
+                try {
+                    await html5QrCode.stop();
+                    isScanning = false;
+                    setStatus("Camera stopped", false);
+                    extraMsgSpan.innerHTML = "📴 Scanner deactivated. Press 'Start Camera' to resume.";
+                    // also clear video src if needed, but html5-qrcode handles
+                } catch (err) {
+                    console.warn("Stop error:", err);
+                    setStatus("Stopped (error)", false);
+                } finally {
+                    html5QrCode = null;
+                }
+            } else if (html5QrCode && !isScanning) {
+                // edge
+                setStatus("Already stopped", false);
+            } else {
+                setStatus("No active scanner", false);
+            }
+            // clear internal ref
+            html5QrCode = null;
+            isScanning = false;
+        }
+
+        // start scanner with best camera (default: rear camera if available)
+        async function startScanner() {
+            // if already scanning, stop gracefully then restart
+            if (isScanning) {
+                extraMsgSpan.innerHTML = "⚠️ Scanner already running, stop first or restart...";
+                return;
+            }
+            
+            // clean previous instance if any
+            if (html5QrCode) {
+                try { await html5QrCode.stop(); } catch(e) {}
+                html5QrCode = null;
+            }
+            
+            // create new instance
+            html5QrCode = new Html5Qrcode("qrVideo");
+            const config = {
+                fps: 12,
+                qrbox: { width: 250, height: 250 },
+                aspectRatio: 4/3,
+                showTorchButtonIfSupported: false,   // optional, but we keep clean
+                rememberLastUsedCamera: false,
+            };
+            
+            // We'll attempt to use "environment" (rear camera) first for better qr scanning
+            // by using facingMode constraint via Html5Qrcode's camera selection
+            // However html5-qrcode supports cameraId or facingMode. Let's use facingMode: "environment"
+            let cameraUsed = null;
+            try {
+                setStatus("Requesting camera...", false);
+                extraMsgSpan.innerHTML = "🔍 Accessing camera, please allow permissions.";
+                // Use facingMode "environment" for back camera, fallback to any user camera
+                const cameras = await Html5Qrcode.getCameras();
+                if (cameras && cameras.length) {
+                    // Try to find environment / back camera
+                    const backCamera = cameras.find(cam => 
+                        cam.label.toLowerCase().includes('back') || 
+                        cam.label.toLowerCase().includes('rear') ||
+                        cam.label.toLowerCase().includes('environment')
+                    );
+                    if (backCamera) {
+                        cameraUsed = backCamera.id;
+                    } else {
+                        // else use first camera (usually front or back)
+                        cameraUsed = cameras[0].id;
+                    }
+                }
+                // start using specific cameraId if available, else fallback to facingMode
+                if (cameraUsed) {
+                    await html5QrCode.start(cameraUsed, config, onScanSuccess, onScanFailure);
+                    currentCameraId = cameraUsed;
+                    setStatus("Scanning active", true);
+                    isScanning = true;
+                    extraMsgSpan.innerHTML = "🎯 Live scanner ready — focus QR code inside frame";
+                } else {
+                    // fallback: start with `facingMode: "environment"`
+                    await html5QrCode.start({ facingMode: "environment" }, config, onScanSuccess, onScanFailure);
+                    setStatus("Scanning (back cam)", true);
+                    isScanning = true;
+                    extraMsgSpan.innerHTML = "📱 Using default back camera. Align QR code.";
+                }
+            } catch (err) {
+                console.error("Start error:", err);
+                let errorMsg = err.message || "Could not access camera. Check permissions or use HTTPS.";
+                if (err.name === "NotAllowedError") errorMsg = "Camera permission denied. Allow access and try again.";
+                if (err.name === "NotFoundError") errorMsg = "No camera found on this device.";
+                setStatus("Camera error", false);
+                resultDisplayDiv.innerHTML = `<span style="color:#ffaaa5;">⚠️ ${escapeHtml(errorMsg)}</span>`;
+                extraMsgSpan.innerHTML = `❌ ${errorMsg}`;
+                html5QrCode = null;
+                isScanning = false;
+            }
+        }
+        
+        // success callback from html5-qrcode
+        let lastDecodedText = "";
+        let decodeDebounceTimer = null;
+        
+        function onScanSuccess(decodedText, decodedResult) {
+            // Avoid flooding with same result repeatedly
+            if (lastDecodedText === decodedText) {
+                // still same QR, but we can show subtle but not spam update
+                return;
+            }
+            lastDecodedText = decodedText;
+            // optional success feedback: make a quick blink effect on result panel
+            const panel = document.querySelector('.result-panel');
+            if (panel) {
+                panel.style.transition = "background 0.08s";
+                panel.style.backgroundColor = "rgba(36, 70, 70, 0.7)";
+                setTimeout(() => { panel.style.backgroundColor = ""; }, 150);
+            }
+            displayResult(decodedText);
+            // also vibrate if supported (nice physical feedback)
+            if (navigator.vibrate) {
+                navigator.vibrate(80);
+            }
+            // optional auto-clear debounce for same qr code if we want new after timeout but fine
+            if (decodeDebounceTimer) clearTimeout(decodeDebounceTimer);
+            decodeDebounceTimer = setTimeout(() => {
+                // reset last decoded after 2 secs so same QR can be scanned again if needed
+                lastDecodedText = "";
+            }, 2000);
+        }
+        
+        function onScanFailure(errorMessage) {
+            // Silent failure, most frames no QR found (normal)
+            // but we can update status once in a while? not needed, to avoid cluttering.
+            // But if scanning is active but no detection for long we keep quiet.
+            // optionally set idle status? we'll keep active LED.
+            if (isScanning) {
+                // just ensure led active and status indicates scanning already active.
+                if (statusSpan.innerText !== "Scanning active" && statusSpan.innerText !== "Scanning (back cam)") {
+                    setStatus("Scanning...", true);
+                }
+            }
+        }
+        
+        // Cleanup on page unload to release camera
+        window.addEventListener('beforeunload', async () => {
+            if (html5QrCode && isScanning) {
+                try {
+                    await html5QrCode.stop();
+                } catch(e) {}
+            }
+        });
+        
+        // Attach button events
+        startBtn.addEventListener('click', () => {
+            startScanner().catch(e => {
+                console.error(e);
+                setStatus("Start failed", false);
+                extraMsgSpan.innerHTML = `⚠️ ${e.message || "Unknown camera error"}`;
+            });
+        });
+        
+        stopBtn.addEventListener('click', () => {
+            stopScanner().catch(e => {
+                console.warn(e);
+                extraMsgSpan.innerHTML = "⚠️ Error while stopping scanner";
+            });
+        });
+        
+        clearBtn.addEventListener('click', () => {
+            clearResult();
+        });
+        
+        // initial status message
+        setStatus("Ready", false);
+        extraMsgSpan.innerHTML = "✨ Press 'Start Camera' & allow access to scan QR codes.";
+        
+        // small helper to ask for camera automatically? better not to auto-start without user gesture due to browser policies
+        // but we can pre-check if permissions already granted? not mandatory. For better UX, but manual start avoids unexpected.
+        // add optional auto-start after a gentle hint? leave as is.
+        
+        // if user's device supports camera enumeration show help
+        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+            extraMsgSpan.innerHTML += " (limited camera detection)";
+        }
+    })();
+</script>
+</body>
+</html>
